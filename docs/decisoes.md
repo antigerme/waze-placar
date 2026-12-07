@@ -259,6 +259,28 @@ página rolava de lado no celular. Os nomes sintéticos são curtos e não pegav
 O que pegou foi rodar o auditor contra a página do ar, com dado real. O conserto
 foi deixar o nome quebrar, como a tabela principal já fazia.
 
+**Concluir que a paginação do `Transactions` não existia.** O `api-recon.md` dizia
+que o `nextTransactionDate` "parece cursor, mas reenviá-lo devolve a mesma
+página", conferido pelos `daysSince`. A observação estava certa e a conclusão,
+errada: o valor tinha sido reenviado com outro nome, e o parâmetro se chama
+`till`. Quem mostrou foi um HAR do navegador, em 07/12/2026, de uma conta rolando
+as próprias edições — a requisição seguinte levava `till=<nextTransactionDate>`.
+É o mesmo erro do `lookbackPeriod`: testar nome de parâmetro à mão e não achar
+nada não prova que a API não tem o recurso. Quando a interface do Waze faz uma
+coisa que a coleta diz ser impossível, o HAR da interface é a fonte, não a
+sondagem. De agosto a dezembro o projeto trabalhou achando que só existiam dez
+edições por editor. O impedimento que sobra é de custo, não de existência — ver
+o `api-recon.md`.
+
+**Deixar um número derivado contradizer o vizinho.** No protótipo da
+retrospectiva, o cartão mostrava "antes: 30.659, depois: 8.585" ao lado de
+"+28%". Os dois números saíam de uma fórmula invertida: a tendência é
+`(b − a) / a` com `a + b = d90`, logo `a = d90 / (2 + T/100)`, e eu tinha usado
+`1 + T/100`. Apareceu na primeira olhada, porque a barra do "depois" saía menor
+que a do "antes" com a etiqueta de alta. Quando um número é derivado de outro que
+a página já mostra, ponha os dois lado a lado e confira: se se contradizem, a
+conta está errada, não os dados.
+
 ---
 
 ## Caminhos testados e descartados
@@ -322,8 +344,10 @@ rotina, vale reabrir.
 misturava "cuida de outro estado" com "cuida de outro país", e o primeiro
 colocado aparecia a 6.081 km. Recorta-se o Brasil antes de medir.
 
-**Paginar `Transactions` com `nextTransactionDate`.** Parece cursor, não é:
-reenviar devolve a mesma página. Verificado comparando os `daysSince`.
+**Paginar `Transactions` com `nextTransactionDate`.** Registrado como impossível em
+03/08/2026, e errado: o parâmetro é `till` (ver "Concluir que a paginação do
+`Transactions` não existia"). O que de fato limita é o custo, porque a latência
+cresce com a profundidade do cursor — medido no `api-recon.md`.
 
 **Comparar a composição de tipos recente com a histórica.** As taxonomias são
 diferentes — `Node`, `PermanentHazard` e `Street` não existem no `editsByType`.
@@ -380,6 +404,14 @@ universo, 304 e 218 ativos em 90 e 30 dias, 1.694.783 edições na janela, 81% n
 top 50, 19 estados com fator de ônibus 1, 105 afilhados nomeados e todos
 olhados, 133 editores cobrindo 552 áreas. Quatro dias depois da primeira e tudo
 na mesma ordem de grandeza — que é o que a tabela existe para mostrar.
+
+Uma terceira referência, em 07/12/2026, lida da página no ar: 2.645 editores no
+histórico, 309 e 207 ativos em 90 e 30 dias, 1.505.990 edições na janela, 84,2% no
+top 50 (81% em agosto, 86,9% em 21/10), 18 estados com fator de ônibus 1, 78
+estreantes dos quais 12 ainda editando, retenção mediana de 20% (faixa de 14% a
+31%), 1.824 edições recentes mapeadas de 272 editores, com outras 447 descartadas
+por serem mais antigas que a janela. O editor mais ativo fez 62.091 edições nos 90
+dias.
 
 O `rankCandidates` entrou depois desta tabela, então ele tem os números dele, de
 06/08/2026: **120 candidatos brasileiros na lista** e **90 que não apareciam em
@@ -470,6 +502,93 @@ uma caixa geográfica.
 **Os outros dois ambientes `-live`.** `Descartes-live` e `il-Descartes-live`
 respondem e trazem candidatos, mas nenhum brasileiro. Só seriam úteis se o
 escopo saísse do Brasil.
+
+**Retrospectiva dos editores ("Wrapped").** Ideia de um colega, em 07/12/2026:
+gerar para cada editor um resumo no estilo Spotify ou YouTube, com "fases" — o
+mês em que mais renomeou ruas, o que criou mais rotatórias, o que tirou folga.
+Foi explorada com mockups sobre dado real e **deixada de lado de propósito**. O
+que se aprendeu fica aqui, porque serve a outras coisas.
+
+*O que os dados permitem hoje, sem coleta nova.* Uma retrospectiva da **janela**,
+nunca do ano: o vetor diário tem 91 posições, os rankings só têm `ALL_TIME`,
+`PAST_MONTH` e `PAST_WEEK`, e nada é guardado entre execuções. Chamar de "2026"
+afirmaria um período que a coleta não mediu. Dá para calcular tudo no navegador
+com o que a página já traz por editor — nome, UF, nível, total, 7/30/90 dias,
+sequência, tendência, os 15 blocos de 6 dias, afilhados, especialidade, selo de
+ritmo e áreas —, sem requisição nova. Não chegam ao navegador o ano de entrada,
+o silêncio e as duas metades da tendência; estas saem de `d90` e da tendência `T`:
+`a = d90 / (2 + T/100)` e `b = d90 − a`.
+
+*O que a API não dá.* Só sete categorias de edição acumuladas (`editsByType`, com
+`count` nulo com frequência); as transações trazem ação (criou, atualizou,
+removeu) × tipo de objeto, nunca o que mudou dentro do objeto. "Renomeou ruas" e
+"criou rotatórias" não existem como medida; o vocabulário possível é "removeu
+locais" ou "atualizou pedidos de atualização". "Folga" também afirma causa: o
+vetor mostra intervalo sem **editar**, não sem dirigir nem sem usar o Waze.
+
+*O que exigiria histórico.* Qualquer coisa mensal, ou "o ano". Guardar contadores
+a cada execução resolve — o vetor diário reconstitui os 90 dias anteriores à
+primeira execução guardada, e as execuções se sobrepõem, então falhas curtas se
+recuperam —, mas reabre a decisão "sem armazenamento", que nunca foi fechada. Um
+histórico iniciado em dezembro de 2026 cobre desde setembro; para um 2027
+completo ele teria de começar antes de abril de 2027.
+
+*O que a paginação abriu, e quanto custa.* Com `till` as transações de cada editor
+ficam acessíveis, o que permitiria fases por tipo de edição. A latência é
+proporcional ao deslocamento (~2,4 ms por posição, `api-recon.md`). Com 309
+editores ativos e ~1,5 milhão de edições na janela, supondo uma transação por
+edição (medido numa conta só): os 90 dias de todos, de uma vez, dão ≈ 150 mil
+requisições e ≈ 1.535 h de latência acumulada, com o maior editor sozinho em
+≈ 130 h e boa parte além dos 30 s do `fetch` — **inviável**. Só o dia anterior,
+todo dia, dá ≈ 1,9 mil requisições, ≈ 25 min no ritmo do projeto e ≈ 2 min para o
+maior editor — **viável, mas exige guardar o resultado de cada dia**. O ritmo
+(req/s) não muda; muda a duração da execução. Ler só o dia anterior sem guardar
+cursor — páginas do topo até o `daysSince` passar de 1, contando só os de 1 — é
+hipótese, a confirmar antes de contar com ela.
+
+*Regras que o desenho tem de respeitar,* todas do próprio projeto: rótulos só de
+limiares medidos, como os selos de ritmo, sem arquétipos inventados
+("maratonista"); nenhum número escrito à mão, nem por extenso; nenhuma localização
+por pessoa nomeada — o `lastEditPoint` já não é coletado pelo mesmo motivo;
+comparação só dentro do universo medido ("entre os N editores que o placar
+acompanha", nunca "da comunidade"), com a explicação do painel Alcance para quem
+não se achar; tom positivo ou neutro, porque qualquer pessoa pode digitar o nome
+de outra — sem "parou há N dias", sem vermelho, sem seta para baixo, e a queda
+aparece como dois números lado a lado, como na coluna Tend.; a imagem para
+compartilhar nunca leva intervalo nem folga; e histórico por pessoa, se vier,
+no servidor e não no repositório (que é público), **nunca mais fino do que a
+página já mostra**, que são os blocos de 6 dias.
+
+*O que o mockup mostrou.* "Você contra você" em vez de ranking: em 07/12/2026 o top
+50 respondia por 84,2% das edições, e um cartão que compara cada pessoa com o
+próprio começo de janela dá valor aos ~250 outros ativos. O "relevo": os 15 blocos
+como perfil de terreno com cotas, e fases medidas contra a mediana **da própria
+pessoa** — pico a partir de 1,25 vez a mediana, quieta até 0,5 vez, retomada no
+primeiro bloco acima da quieta (valores usados no mockup, não validados) —, com
+faixa lisa para o pico e listrada para a quieta, para o desenho distinguir e não só
+a cor, e legenda dos símbolos sob o gráfico. Funcionou em 390 px, nos dois temas, e
+passou nos quatro conferidores. O cartão para compartilhar em papel, de paleta
+fixa nos dois temas porque vira PNG, com a janela e o universo por extenso no
+rodapé, em duas direções: relevo ao centro, ou número gigante. O download seria
+desenhado em canvas no navegador. Há dois estados a tratar, nome fora da lista e
+sem edição na janela, ambos neutros. O protótipo interativo foi entregue a quem
+mantém o projeto em 07/12/2026 e não está no repositório; para remontar, o CSS e
+as funções (`barras`, rampa de calor, `mapaAtividade`) saem do próprio
+`pagina.py`, e os dados reais vêm do `const D` da página pública.
+
+*Método que valeu para o resto.* Mockup com **dado real e sem credencial**: baixar
+a página pública e extrair o `const D`; a Cloudflare injeta o Rocket Loader (troca
+o `type` dos scripts e acrescenta um script em `/cdn-cgi/`), e os dois têm de sair
+antes de abrir o arquivo local, senão a página fica vazia. Descoberta de API: o
+**HAR do navegador** de uma conta fazendo a ação na interface — aqui, 149 entradas
+e 8 chamadas de `Transactions` —, lendo só URLs, parâmetros e o formato das
+respostas, sem cabeçalhos nem cookies. Validação ao vivo: só leitura, só na conta
+de quem autorizou, no ritmo do projeto (`waze.fetch`), uma requisição de teste
+antes de qualquer laço, guardando **só o dia, a ação, o tipo e a posição do
+cursor** — nunca rua nem coordenada —, em torno de 320 requisições, e apagando o
+arquivo de cookies montado ao terminar. Na sondagem de profundidade, saída sem
+buffer e o tempo de cada resposta: foi o tempo, e não o "vazio", que mostrou um
+muro de latência e não o fim do histórico.
 
 **Rate limiting.** Nunca foi testado o teto, de propósito. Se um dia for
 necessário subir o ritmo, subir aos poucos e observar, não procurar o limite.

@@ -36,9 +36,10 @@ MENTEES = "https://www.waze.com/row-Descartes/app/Mentoring/Mentees"
 # Não exige parâmetro: o HAR do botão "Buscar mais aprendizes" chama sem nada
 # e devolve a mesma lista que passando userID.
 NEW_EDITORS = "https://www.waze.com/row-Descartes/app/Mentoring/NewEditors"
-# As últimas edições de cada editor, geolocalizadas. Devolve um campo
-# nextTransactionDate que parece cursor mas não é: reenviá-lo traz a mesma
-# página. São TRANSACOES_POR_EDITOR e pronto, o que basta para os últimos dias.
+# As últimas edições de cada editor, geolocalizadas. O parâmetro `till`, com o
+# nextTransactionDate da página anterior, pagina — mas a resposta demora mais
+# quanto mais fundo o cursor (docs/api-recon.md), então só se lê o topo. São
+# TRANSACOES_POR_EDITOR e pronto, o que basta para os últimos dias.
 TRANSACTIONS = "https://www.waze.com/row-Descartes/app/UserProfile/Transactions"
 # Quantas a API devolve por editor. Está aqui, junto do endpoint, porque é fato
 # da API — e a página cita o número ao explicar de onde vem o mapa de atividade.

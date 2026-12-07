@@ -134,11 +134,47 @@ GET /row-Descartes/app/UserProfile/Transactions?userID=<id>
 ```
 
 As dez últimas edições, com `centroid` (ponto GeoJSON), `street`, `city`,
-`country`, `daysSince` e `operations[]` com `actionType` e `objectType`.
+`country`, `daysSince` e `operations[]`. Cada operação traz `actionType`,
+`objectType`, `objectID` e `objectCentroid`; a transação em si não tem
+identificador. Numa conta, em 07/12/2026, as operações lidas eram `UPDATE` e
+`DELETE` sobre `Venue` e `MapUpdateRequest` — amostra de uma conta só, não a lista
+dos valores possíveis. A API diz **o que** foi mexido e como (criou, atualizou,
+removeu), nunca **o que mudou** dentro do objeto: não há como separar "renomeou
+uma rua" de "mexeu na geometria dela".
 
-**A paginação não existe.** O campo `nextTransactionDate` parece cursor, mas
-reenviá-lo devolve a mesma página — conferido comparando os `daysSince` das duas
-chamadas.
+**A paginação existe, e o parâmetro é `till`.**
+
+```
+GET /row-Descartes/app/UserProfile/Transactions?userID=<id>&till=<cursor>
+```
+
+O `<cursor>` é o `nextTransactionDate` da página anterior — um inteiro, que volta
+como texto. Foi achado num HAR do navegador, em 07/12/2026, e conferido ao vivo:
+300 páginas seguidas de dez transações, nenhuma repetida. Até então este
+documento dizia o contrário, porque o valor tinha sido reenviado com outro nome
+(ver `docs/decisoes.md`, "Concluir que a paginação do `Transactions` não
+existia").
+
+- O cursor é um **deslocamento** contado a partir da transação mais nova, não uma
+  data, e aceita salto: `till=3000` devolve a página que começa ali. Avança em
+  passos irregulares (de 10 a 19 por página), então não é a contagem exata de
+  transações nem de operações — use o valor que a página devolve, não o calcule.
+- **A resposta demora mais quanto mais fundo o cursor.** Numa conta: cerca de 1 s
+  no topo, 10,5 s em 4.000, 20,5 s em 9.000 e 27,9 s em 12.000 — por volta de
+  2,4 ms por posição.
+- Acima de ~12.800 a resposta passa dos 30 s do `fetch` do `waze.py` e volta como
+  "sem resposta". Isso **não é o fim do histórico**: as sondagens em 30.000 e
+  100.000 também estouraram o tempo, e sem esperar mais não dá para distinguir.
+  Em dias, 12.800 posições foram uns 23 dias de uma conta que faz cerca de 380
+  transações por dia.
+- A consequência prática: as páginas **novas** são baratas e as antigas, não. Ler
+  o dia anterior de um editor leva poucos minutos mesmo para o mais pesado (~690
+  transações por dia, ~2 min); ler os 90 dias dele, dezenas de milhares, não é
+  viável por esta rota.
+- Uma transação vale aproximadamente uma edição do placar: 381 transações por dia
+  contra 413 a 593 edições por dia, e 1,05 operação por transação. É uma conta só,
+  que faz muito `DELETE` e `UPDATE` de locais; em outro perfil a razão pode ser
+  outra.
 
 **"Dez últimas" não quer dizer recentes.** Para quem edita pouco elas podem ser
 de anos atrás: a coleta trouxe transação de **3.927 dias** (medido em
