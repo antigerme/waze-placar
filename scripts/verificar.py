@@ -309,6 +309,8 @@ try:
     _html = _pag.build_html(_dados)
     if "__DATA__" in _html:
         erro("monta", "o marcador __DATA__ ficou na página")
+    if "__FONTFACE__" in _html:
+        erro("monta", "o marcador __FONTFACE__ ficou na página")
     # os campos que o placar.py imprime no fim da execução
     _resumo = _dados["resumo"]
     _placar = (SCRIPTS / "placar.py").read_text(encoding="utf-8")

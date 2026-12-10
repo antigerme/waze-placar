@@ -259,6 +259,14 @@ página rolava de lado no celular. Os nomes sintéticos são curtos e não pegav
 O que pegou foi rodar o auditor contra a página do ar, com dado real. O conserto
 foi deixar o nome quebrar, como a tabela principal já fazia.
 
+E de novo em 10/12/2026, em quatro painéis ao mesmo tempo (Gigantes parados,
+Produziam e pararam, Mentoria, Cuidam de longe): trocando todo nome da página do
+ar por um de 31 letras sem espaço, as tabelas passavam do card de 13 a 83 px. O
+conserto de outubro valia para um painel só; agora a regra vale para toda célula
+de texto de painel. Na mesma medição, a página a 320 px rolava de lado porque a
+grade dos painéis pedia no mínimo 320 px de coluna — o `auditar-layout.mjs`
+não testava essa largura e passou a testar.
+
 **Concluir que a paginação do `Transactions` não existia.** O `api-recon.md` dizia
 que o `nextTransactionDate` "parece cursor, mas reenviá-lo devolve a mesma
 página", conferido pelos `daysSince`. A observação estava certa e a conclusão,
@@ -450,7 +458,9 @@ texto literal, o link vai percent-encoded, e a página não ganha nenhuma tag
 
 **A página não fala com ninguém.** Nenhuma requisição sai para fora ao abrir,
 trocar de aba, filtrar ou trocar de tema: nada de fonte remota, analytics ou
-CDN. Só fontes de sistema. Vale conferir de novo se alguém adicionar biblioteca.
+CDN. A letra (Nunito, licença OFL, em `fonte/`) vai dentro do próprio HTML, em
+base64, desde 10/12/2026; sem o arquivo, a página sai na letra do sistema e o
+`pagina.py` avisa. Vale conferir de novo se alguém adicionar biblioteca.
 
 Isso vale para o arquivo que o `placar.py` gera, não necessariamente para o que
 o domínio serve. Em 24/10/2026 o domínio estava atrás da Cloudflare com o Rocket

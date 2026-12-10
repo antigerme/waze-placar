@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Monta o HTML do placar a partir dos perfis coletados."""
 
+import base64
 import datetime as dt
 import html
 import json
+import sys
 from collections import Counter, defaultdict
+from pathlib import Path
 
 import waze
 
@@ -708,31 +711,40 @@ PAGE = r"""<!doctype html>
 })();
 </script>
 <style>
+  /* Paleta azul-ciano, de app de mapa. Os pares de texto passam em AA nos dois
+     temas (auditar-contraste.mjs); --series fica acima de 3:1 sobre o cartão e
+     sobre o trilho das barras. */
   :root {
     color-scheme: light;
-    --page:#eceee5; --card:#f7f8f2; --ink:#222a24; --muted:#566055;
-    --line:#cdd3c4; --chip:#e2e6d8;
-    --series:#3d6b5c; --series-soft:#c7d6cf; --tab-ativa:#2f4f45;
-    --grid:#e1e0d9; --baseline:#c3c2b7; --axis:#898781; --contorno:#4f4e46;
-    --up:#2e6b3a; --down:#a33a2a;
+    --page:#eef5f9; --card:#ffffff; --ink:#0d2436; --muted:#4a6273;
+    --line:#dbe6ed; --chip:#e3f3fa; --chip-ink:#2b5268;
+    --series:#0a8cc2; --series-soft:#c5e8f6; --tab-ativa:#0a6d97; --tab-ink:#ffffff;
+    --grid:#e2ebf0; --baseline:#c3d2db; --axis:#7d8f9b; --contorno:#33495a;
+    --up:#16803c; --down:#c0392b;
+    --acento:#33ccff; --hero-a:#c9f1ff; --hero-b:#f4fbff; --foco:#0a8cc2;
+    --sombra:0 1px 2px rgba(13,36,54,.05), 0 4px 14px rgba(13,36,54,.07);
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       color-scheme: dark;
-      --page:#111510; --card:#171c16; --ink:#e3e8dc; --muted:#9aa695;
-      --line:#2a3228; --chip:#1f251d;
-      --series:#8fbfa8; --series-soft:#25392f; --tab-ativa:#3d6b5c;
-      --grid:#2c2c2a; --baseline:#383835; --axis:#898781; --contorno:#ffffff;
-      --up:#7fd18c; --down:#e88a7a;
+      --page:#08131c; --card:#112230; --ink:#e7f2f8; --muted:#9fb6c5;
+      --line:#21394b; --chip:#183247; --chip-ink:#bfe3f3;
+      --series:#4fd0ff; --series-soft:#15384b; --tab-ativa:#33ccff; --tab-ink:#06202f;
+      --grid:#1d3242; --baseline:#2c4558; --axis:#7d8f9b; --contorno:#ffffff;
+      --up:#5fd38a; --down:#ff8f80;
+      --hero-a:#0f3b57; --hero-b:#112230; --foco:#4fd0ff;
+      --sombra:0 0 0 1px rgba(255,255,255,.03);
     }
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --page:#111510; --card:#171c16; --ink:#e3e8dc; --muted:#9aa695;
-    --line:#2a3228; --chip:#1f251d;
-    --series:#8fbfa8; --series-soft:#25392f; --tab-ativa:#3d6b5c;
-    --grid:#2c2c2a; --baseline:#383835; --axis:#898781; --contorno:#ffffff;
-    --up:#7fd18c; --down:#e88a7a;
+    --page:#08131c; --card:#112230; --ink:#e7f2f8; --muted:#9fb6c5;
+    --line:#21394b; --chip:#183247; --chip-ink:#bfe3f3;
+    --series:#4fd0ff; --series-soft:#15384b; --tab-ativa:#33ccff; --tab-ink:#06202f;
+    --grid:#1d3242; --baseline:#2c4558; --axis:#7d8f9b; --contorno:#ffffff;
+    --up:#5fd38a; --down:#ff8f80;
+    --hero-a:#0f3b57; --hero-b:#112230; --foco:#4fd0ff;
+    --sombra:0 0 0 1px rgba(255,255,255,.03);
   }
   * { box-sizing:border-box }
   body { margin:0; background:var(--page); color:var(--ink);
@@ -817,7 +829,9 @@ PAGE = r"""<!doctype html>
   .spark i.zero { background:var(--grid); height:1px }
 
   .paineis { display:grid; gap:14px; margin-top:22px; align-items:start;
-             grid-template-columns:repeat(auto-fit,minmax(320px,1fr)) }
+             grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)) }
+  /* o min() é para a tela de 320 px: sem ele o painel pedia 320 px numa
+     coluna de 296 e a página inteira rolava de lado */
   .painel { background:var(--card); border:1px solid var(--line);
             border-radius:12px; padding:16px 18px }
   .barra { display:grid; grid-template-columns:minmax(2.4rem,max-content) 1fr auto;
@@ -844,6 +858,10 @@ PAGE = r"""<!doctype html>
   /* nome de editor é um token só; sem quebrar, empurra a tabela do painel
      para fora do card (vazava o 'Chegaram na janela' em telas estreitas). */
   .painel td.ed { overflow-wrap:anywhere }
+  /* Vale para toda tabela de painel, não só a que tinha a classe: medido com
+     nomes de 31 letras sem espaço, Gigantes parados, Produziam e pararam,
+     Mentoria e Cuidam de longe vazavam de 13 a 83 px conforme a largura. */
+  .painel td:not(.num), .painel td:not(.num) a { overflow-wrap:anywhere }
   .painel td.quebra { white-space:normal; min-width:110px;
                       overflow-wrap:anywhere }
   @media (max-width:620px) { .painel td.quebra { min-width:0 } }
@@ -873,7 +891,7 @@ PAGE = r"""<!doctype html>
 
   /* duas listas lado a lado dentro de um painel largo; empilham no estreito */
   .duplo { display:grid; gap:18px 24px;
-           grid-template-columns:repeat(auto-fit,minmax(300px,1fr)) }
+           grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr)) }
   /* Lado a lado, cada metade fica com menos de um terço da largura da página.
      Medido: com quatro colunas a tabela pedia 395px numa célula de 321px e
      invadia a lista vizinha. Quem tem quatro colunas empilha e usa a largura
@@ -916,42 +934,136 @@ PAGE = r"""<!doctype html>
   code { background:var(--chip); padding:1px 5px; border-radius:4px; font-size:.9em }
   .empty { padding:28px; text-align:center; color:var(--muted) }
 
-  /* --- Identidade visual (direcao Atlas) ------------------------------------
-     So estetica, e so com fonte do sistema (nenhuma requisicao externa). Nao
-     toca nas variaveis dos mapas (--grid/--baseline/--axis/--contorno), na
-     rampa de calor nem no texto dos paineis. Serifa no titulo e nos numeros,
-     humanista no corpo, versalete de rotulo de carta nos rotulos, fios finos
-     no lugar de cartoes, e curvas de nivel no cabecalho. */
-  :root { --hum:"Gill Sans","Gill Sans MT",Seravek,Optima,Candara,"Trebuchet MS","Liberation Sans",sans-serif;
-          --serif:ui-serif,Charter,"Bitstream Charter",Georgia,"Noto Serif",serif }
-  body { font-family:var(--hum); font-size:15px }
-  .wrap { padding-top:30px }
-  .topo { padding:20px 22px 18px; margin-bottom:22px; border:1px solid var(--ink);
-          outline:1px solid var(--ink); outline-offset:3px;
-          background:repeating-radial-gradient(circle at 88% 30%, transparent 0 15px,
-            color-mix(in srgb, var(--series) 14%, transparent) 15px 16px), var(--card) }
-  h1 { font-family:var(--serif); font-size:clamp(1.7rem,4.2vw,2.55rem);
-       font-weight:700; letter-spacing:.01em }
-  .sub { font-variant-caps:all-small-caps; letter-spacing:.12em; font-size:1.02rem;
-         margin-top:6px }
-  .tema, .tab, input, select, .tablewrap, .painel, .chip { border-radius:2px }
-  .kpis { gap:14px }
-  .kpi { border-radius:2px; border:none; border-left:6px solid var(--series);
-         padding:10px 14px }
-  .kpi b { font-family:var(--serif); font-size:1.9rem;
-           font-variant-numeric:lining-nums tabular-nums }
-  .kpi span { font-variant-caps:all-small-caps; letter-spacing:.12em; font-size:.98rem }
-  .tab { font-variant-caps:all-small-caps; letter-spacing:.1em; font-size:1rem }
-  .tab[aria-selected="true"] { color:#fff }
-  th { font-variant-caps:all-small-caps; text-transform:none; letter-spacing:.12em;
-       font-size:.92rem }
-  .name { font-family:var(--serif) }
-  h2 { font-variant-caps:all-small-caps; text-transform:none; letter-spacing:.16em;
-       font-size:1.02rem; color:var(--ink); border-bottom:1px solid var(--line);
-       padding-bottom:6px }
-  .barra > span:first-child { font-family:var(--serif); font-style:italic }
-  .barra .t, .barra .f { border-radius:1px }
-  footer { font-family:var(--serif) }
+  /* --- Identidade visual (direção "app moderno") ----------------------------
+     Inspirada em app de mapa: azul-ciano, cantos redondos, letra redonda, tom
+     leve. Sem logo, mascote ou qualquer coisa que faça a página parecer
+     oficial do Waze. A letra é a Nunito (OFL, em fonte/), embutida no HTML
+     pelo build_html: Android e iPhone veem a mesma letra, sem requisição
+     externa. Não toca nos mapas além das variáveis da paleta, nem na rampa
+     de calor, nem no texto dos painéis. Segue Material e HIG no que dá para
+     medir: alvo de toque de 44 px, letra de 16 px nos campos (o iPhone dá
+     zoom abaixo disso), foco visível, contraste AA nos dois temas. */
+  __FONTFACE__
+  :root { --raio:22px; --raio-p:14px;
+          --letra:"Nunito",ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif }
+  body { font-family:var(--letra); font-size:16px; line-height:1.5;
+         -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100% }
+  .wrap { padding:20px 16px 64px }
+  :focus-visible { outline:3px solid var(--foco); outline-offset:2px }
+
+  /* cabeçalho: cartão em degradê, com duas bolhas no canto */
+  .topo { position:relative; overflow:hidden; border-radius:28px;
+          padding:22px 22px 20px; margin-bottom:16px; box-shadow:var(--sombra);
+          background:
+            radial-gradient(circle at 92% 8%, color-mix(in srgb, var(--acento) 38%, transparent) 0 70px, transparent 71px),
+            radial-gradient(circle at 78% 120%, color-mix(in srgb, var(--acento) 22%, transparent) 0 90px, transparent 91px),
+            linear-gradient(135deg, var(--hero-a), var(--hero-b)) }
+  h1 { font-size:clamp(1.65rem,6vw,2.5rem); font-weight:900; letter-spacing:-.015em;
+       line-height:1.12; margin:0 0 8px; max-width:20ch }
+  @media (min-width:880px) { h1 { max-width:none } }
+  .sub { color:var(--muted); font-size:.92rem; font-weight:600; margin:0 }
+  .tema { width:44px; height:44px; border-radius:50%; border:none; padding:0;
+          display:grid; place-items:center; background:var(--card);
+          color:var(--ink); box-shadow:var(--sombra) }
+  .tema:hover { color:var(--series) }
+  .tema svg { width:20px; height:20px }
+
+  /* números do topo: dois por linha no celular, quatro no computador */
+  .kpis { gap:12px; margin-bottom:22px; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  @media (min-width:880px) { .kpis { grid-template-columns:repeat(4,minmax(0,1fr)) } }
+  .kpi { border:none; border-radius:var(--raio); padding:16px; box-shadow:var(--sombra);
+         display:flex; flex-direction:column; gap:6px }
+  .kpi b { font-size:clamp(1.35rem,5.6vw,2rem); font-weight:900; letter-spacing:-.02em;
+           line-height:1.1; font-variant-numeric:tabular-nums }
+  .kpi span { color:var(--muted); font-size:.86rem; font-weight:600; line-height:1.35 }
+  /* o ícone é um quadrado com a forma recortada por máscara, na cor da série */
+  .kpi i { width:36px; height:36px; border-radius:12px; margin-bottom:4px;
+           background:var(--chip); display:grid; place-items:center }
+  .kpi i::after { content:""; width:20px; height:20px; background:var(--series);
+                  -webkit-mask:var(--ic) center/contain no-repeat;
+                  mask:var(--ic) center/contain no-repeat }
+  .ic-pessoas { --ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M16 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm-8 1a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm8 1c-2.7 0-8 1.3-8 4v3h16v-3c0-2.7-5.3-4-8-4zm-8 0c-.4 0-.8 0-1.3.1A4.9 4.9 0 0 1 9 17v3H1v-2.5C1 15.6 4.7 13 8 13z'/%3E%3C/svg%3E") }
+  .ic-lapis { --ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 17.2V21h3.8l11-11-3.8-3.8zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8z'/%3E%3C/svg%3E") }
+  .ic-fatia { --ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11 2v20a10 10 0 0 1 0-20zm2 0v9h9a10 10 0 0 0-9-9zm0 11v9a10 10 0 0 0 9-9z'/%3E%3C/svg%3E") }
+  .ic-pino { --ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 14.5 9 2.5 2.5 0 0 1 12 11.5z'/%3E%3C/svg%3E") }
+
+  /* abas como controle segmentado (HIG) / botões segmentados (M3) */
+  .tabs { gap:4px; flex-wrap:nowrap; padding:4px; margin-bottom:12px;
+          background:var(--chip); border-radius:999px }
+  .tab { flex:1 1 0; min-width:0; min-height:44px; border:none; background:transparent;
+         color:var(--chip-ink); border-radius:999px; padding:6px 8px; font-size:.92rem;
+         font-weight:800; line-height:1.15; display:flex; align-items:center;
+         justify-content:center; gap:6px }
+  .tab .conta { font-weight:600; font-variant-numeric:tabular-nums }
+  .tab[aria-selected="true"] { background:var(--tab-ativa); color:var(--tab-ink);
+                               box-shadow:0 2px 6px rgba(10,109,151,.25) }
+  @media (max-width:560px) {
+    .tabs { border-radius:26px }
+    .tab { flex-direction:column; gap:0; font-size:.86rem; min-height:52px; border-radius:22px }
+    .tab .conta { font-size:.8rem }
+  }
+
+  /* busca e filtro: 48 px de altura e 16 px de letra */
+  .controls { gap:10px; margin-bottom:16px }
+  input, select { min-height:48px; border-radius:var(--raio-p); font-size:16px;
+                  font-weight:600; border:1px solid var(--line);
+                  background-color:var(--card); padding:10px 14px }
+  input { padding-left:44px; background-repeat:no-repeat;
+          background-position:14px center; background-size:20px;
+          background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d8f9b' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") }
+  input::placeholder { color:var(--muted); font-weight:500 }
+  @media (max-width:560px) { input { min-width:100% } select { flex:1 } }
+
+  /* tabela principal: cartão branco e linhas altas */
+  .tablewrap { border:none; border-radius:var(--raio); box-shadow:var(--sombra) }
+  th { font-size:.78rem; font-weight:800; text-transform:none; letter-spacing:.01em;
+       color:var(--muted); padding:12px }
+  td { padding:12px }
+  tbody tr:nth-child(even) { background:transparent }
+  tbody tr:hover { background:color-mix(in srgb, var(--series) 6%, transparent) }
+  .pos { width:52px }
+  tbody td.pos { font-weight:900; color:var(--chip-ink) }
+  .name { font-weight:800; font-size:1rem }
+  .name .selos { gap:5px; margin-top:5px }
+  .chip { background:var(--chip); color:var(--chip-ink); border-radius:999px;
+          padding:2px 9px; font-size:.75rem; font-weight:800 }
+  .chip.fraco { background:transparent; box-shadow:inset 0 0 0 1px var(--line);
+                color:var(--muted); font-weight:700 }
+  .spark i { border-radius:3px 3px 0 0 }
+  .up, .down { font-weight:800 }
+  tr.regua td { border-top:1px dashed var(--baseline); border-bottom:1px dashed var(--baseline);
+                background:color-mix(in srgb, var(--chip) 60%, transparent);
+                color:var(--chip-ink); text-transform:none; letter-spacing:0;
+                font-size:.8rem; font-weight:700 }
+  .resto { font-size:.9rem; font-weight:600 }
+  .resto button { min-height:44px; border-radius:999px; padding:8px 20px; border:none;
+                  background:var(--tab-ativa); color:var(--tab-ink);
+                  font-size:.92rem; font-weight:800 }
+  .resto button:hover { filter:brightness(1.08) }
+
+  /* painéis: cartões redondos, título em frase normal, sem maiúsculas */
+  .paineis { gap:16px }
+  .painel { border:none; border-radius:var(--raio); padding:20px; box-shadow:var(--sombra) }
+  h2 { font-size:1.12rem; font-weight:900; text-transform:none; letter-spacing:-.005em;
+       color:var(--ink); margin:0 0 12px }
+  .duplo h3 { font-size:.86rem; text-transform:none; letter-spacing:0;
+              font-weight:800; color:var(--chip-ink) }
+  .barra { font-size:.9rem }
+  .barra > span:first-child { font-weight:700 }
+  .barra .t, .barra .f { height:12px; border-radius:999px }
+  .barra .v { font-weight:700 }
+  .painel td, .painel th { padding:7px 8px }
+  .painel th { text-transform:none; letter-spacing:0 }
+  code { border-radius:6px }
+  footer { font-size:.86rem; line-height:1.55 }
+  footer b { color:var(--ink) }
+  /* 320 px (Galaxy Fold, iPhone SE antigo): as duas listas de quem está
+     subindo de nível pediam alguns pixels a mais que o cartão */
+  @media (max-width:360px) {
+    .painel { padding:16px 14px }
+    .duplo.empilha td, .duplo.empilha th { padding:5px 3px; font-size:.8rem }
+    .duplo.empilha td:first-child a { max-width:4.2rem }
+  }
 </style>
 
 <div class="wrap">
@@ -1848,15 +1960,15 @@ function build() {
     + ` · gerado em ${D.gerado}`;
 
   $("kpis").innerHTML = (so ? [
-    [NF.format(r.historico), "editores no ranking histórico", AJUDA.kpi.universo],
-    [NF.format(r.edicoesTotal), "edições somadas nas carreiras", AJUDA.kpi.carreiras],
+    [NF.format(r.historico), "editores no ranking histórico", AJUDA.kpi.universo, "pessoas"],
+    [NF.format(r.edicoesTotal), "edições somadas nas carreiras", AJUDA.kpi.carreiras, "lapis"],
   ] : [
-    [NF.format(r.ativos30), `editores ativos nos últimos ${C.janelaMedia} dias`, AJUDA.kpi.ativos],
-    [NF.format(r.edicoes90), `edições em ${C.janela} dias`, AJUDA.kpi.edicoes],
-    [NF.format(r.concKpi) + "%", `das edições vêm de ${C.concKpiN} pessoas`, AJUDA.kpi.conc],
-    [NF.format(r.fator1), "estados dependem de um único editor", AJUDA.kpi.fator1],
-  ]).map(([v, k, aj]) =>
-    `<div class="kpi" title="${aj}"><b>${v}</b><span>${k}</span></div>`).join("");
+    [NF.format(r.ativos30), `editores ativos nos últimos ${C.janelaMedia} dias`, AJUDA.kpi.ativos, "pessoas"],
+    [NF.format(r.edicoes90), `edições em ${C.janela} dias`, AJUDA.kpi.edicoes, "lapis"],
+    [NF.format(r.concKpi) + "%", `das edições vêm de ${C.concKpiN} pessoas`, AJUDA.kpi.conc, "fatia"],
+    [NF.format(r.fator1), "estados dependem de um único editor", AJUDA.kpi.fator1, "pino"],
+  ]).map(([v, k, aj, ic]) =>
+    `<div class="kpi" title="${aj}"><i class="ic-${ic}" aria-hidden="true"></i><b>${v}</b><span>${k}</span></div>`).join("");
 
   $("tabs").innerHTML = ABAS.filter(([k]) => !so || k === "tot").map(([k, rot]) =>
     `<button class="tab" role="tab" data-k="${k}" aria-selected="${k === aba}"
@@ -1919,4 +2031,25 @@ def build_html(dados: dict) -> str:
     data = json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
     # `</script>` dentro do JSON encerraria o bloco cedo demais.
     data = data.replace("</", "<\\/")
-    return PAGE.replace("__DATA__", data)
+    return PAGE.replace("  __FONTFACE__", _fontface()).replace("__DATA__", data)
+
+
+FONTE = Path(__file__).resolve().parent.parent / "fonte" / "nunito.woff2"
+
+
+def _fontface() -> str:
+    """A letra vai dentro do HTML, para a página não fazer requisição nenhuma.
+
+    Sem o arquivo a página sai igual, só que na letra redonda do sistema (ou na
+    comum, no Android): avisa e segue, porque perder a publicação do dia por
+    causa da letra seria trocar o principal pelo acessório.
+    """
+    try:
+        b64 = base64.b64encode(FONTE.read_bytes()).decode("ascii")
+    except OSError as e:
+        print("aviso: sem a fonte embutida ({}); a página sai na letra do "
+              "sistema".format(e), file=sys.stderr)
+        return ""
+    return ('  @font-face { font-family:"Nunito"; font-style:normal; '
+            'font-weight:200 1000; font-display:swap;\n'
+            '    src:url(data:font/woff2;base64,' + b64 + ') format("woff2") }')
