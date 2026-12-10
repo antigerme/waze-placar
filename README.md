@@ -8,7 +8,8 @@ ainda renderiza e a API por trás dela ainda serve dados. Este projeto lê essa
 API ao vivo e remonta o placar que a comunidade perdeu.
 
 Sem banco, sem servidor, sem estado. Um comando lê tudo do Waze e escreve um
-HTML autocontido que abre em qualquer lugar.
+HTML autocontido que abre em qualquer lugar. Até a letra vai dentro dele: a
+Nunito, da pasta `fonte/`, sob a licença OFL que está ao lado do arquivo.
 
 ## Uso
 
@@ -261,7 +262,7 @@ provaria que o código é igual a si mesmo. Precisa do JSONL da mesma coleta e d
 dia de hoje, e recusa em vez de despejar mil falhas quando não é. Também recusa
 uma página de `--sem-perfis`: sem vetor diário não há janela para conferir.
 
-**`auditar-layout.mjs`** abre a página em quatro larguras e falha se algo rolar
+**`auditar-layout.mjs`** abre a página em cinco larguras, de 320 a 1400 px, e falha se algo rolar
 lateralmente, vazar do painel, soltar erro de JS no console, mostrar número com
 ponto decimal — que numa página em português é sempre defeito — ou desenhar uma
 barra de tamanho diferente do que o CSS pediu.

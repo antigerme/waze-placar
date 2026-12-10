@@ -1,4 +1,6 @@
-// Audita o layout do placar num navegador de verdade, em quatro larguras.
+// Audita o layout do placar num navegador de verdade, em cinco larguras. A
+// menor é a do celular mais estreito em uso (Galaxy Fold fechado, 320 px):
+// a página rolava de lado ali e nenhuma das outras larguras via.
 //
 // Existe porque validar por métrica no Python não pegava o problema: a tabela
 // principal estourava o container em TODAS as larguras, e o sintoma ficava
@@ -19,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 
 const raiz = dirname(dirname(fileURLToPath(import.meta.url)));
 const alvo = 'file://' + resolve(process.argv[2] || join(raiz, 'placar.html'));
-const LARGURAS = [390, 768, 1024, 1400];
+const LARGURAS = [320, 390, 768, 1024, 1400];
 
 const navegador = await chromium.launch(
   process.env.PLAYWRIGHT_CHROMIUM
