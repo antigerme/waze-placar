@@ -223,7 +223,8 @@ para lá.
 usado, os ambientes em que ele funciona, e principalmente as armadilhas — o
 `lookbackPeriod` que aceita valor inválido e responde 200 com outra coisa, o
 `Areas` que só funciona num dos ambientes, a lista de afilhados truncada em 10,
-a paginação de transações que não pagina, o campo `level` que some, o
+a paginação de transações, que existe mas só é barata perto do topo, o campo
+`level` que some, o
 `fracToNextRank` cujo denominador muda de pessoa para pessoa acima do primeiro
 nível, os backends expirando em ritmos diferentes. Cada uma custou uma conclusão
 errada aqui antes de virar uma linha no documento.
