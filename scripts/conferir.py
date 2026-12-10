@@ -63,6 +63,9 @@ def main():
     D = carrega_payload(a.pagina)
     with open(a.perfis, encoding="utf-8") as f:
         perfis = [json.loads(l) for l in f if l.strip()]
+    # Afilhados que não entraram no placar: só a mentoria os usa.
+    extras = {p["username"]: p for p in perfis if p.get("foraDoPlacar")}
+    perfis = [p for p in perfis if not p.get("foraDoPlacar")]
 
     # Numa coleta `--sem-perfis` não existe vetor diário: tudo que é janela sai
     # zerado por não ter sido medido, e a página diz isso em vez de mostrar
@@ -298,11 +301,16 @@ def main():
             if n:
                 apad[n] = p["username"]
     MT = D["paineis"]["mentoria"]
-    rastreados = [n for n in apad if n in ED]
+    def d90_afilhado(n):
+        if n in ED:
+            return ED[n][6]
+        return sum((extras[n].get("activity") or [0])[:-1])
+
+    rastreados = [n for n in apad if n in ED or n in extras]
     conf("mentoria: afilhados rastreados", len(rastreados), MT["rastreados"])
     resto = [n for n in ED if n not in apad]
     if rastreados and resto and MT.get("comparavel"):
-        viv = sum(1 for n in rastreados if ED[n][6] > 0)
+        viv = sum(1 for n in rastreados if d90_afilhado(n) > 0)
         conf("mentoria: % de apadrinhados ativos",
              round(100 * viv / len(rastreados)), MT["pctApad"])
         conf("mentoria: % dos demais ativos",

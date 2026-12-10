@@ -276,6 +276,53 @@ quilômetros e nunca mostra ponto por pessoa.
 
 ---
 
+## Mapa por caixa
+
+```
+GET /row-Descartes/app/Features?bbox=lonMin,latMin,lonMax,latMax&v=2&apiV2=true
+    &venueLevel=4&venueFilter=1,1,1,1&zoomLevel=22&roadTypes=1,2,…
+```
+
+É o que o WME carrega ao desenhar o mapa: locais (`venues`), segmentos
+(`segments`) e os dicionários que eles citam (`users`, `streets`, `cities`,
+`states`). **Cada local e cada segmento traz `updatedBy` e `updatedOn`**, e o
+`users` dá nome e `rank` de cada id. É a única fonte que acha editor fora do
+ranking sem precisar saber o nome antes.
+
+**Por que existe aqui.** Um editor reclamou de não estar no placar
+(10/12/2026): nível 4, 152 mil edições, mais de 8 mil nos últimos 90 dias, e
+ausente dos 84 rankings, da lista de novatos e da de candidatos. O corte de
+São Paulo no ranking acumulado estava em 1,03 milhão de pontos, contra 524 mil
+dele. A caixa de Indaiatuba, onde ele edita, o devolveu de primeira — junto com
+outros dez editores com edição nos 90 dias e fora do placar, um deles com 22
+mil edições no período.
+
+Armadilhas, todas caladas (status 200):
+
+- **Sem `venueLevel=4` volta zero locais**; sem `venueFilter=1,1,1,1`, um
+  subconjunto. Medido no repo irmão waze-scripts, que já usava a chamada.
+- **A caixa tem teto de 0,125° por lado.** Acima disso o servidor troca de modo
+  e devolve menos, sem erro (medido no waze-scripts). `CELULA_GRADE` fica
+  exatamente nele.
+- **`users` traz todo mundo que o payload cita**, inclusive quem criou um local
+  pelo app há anos: na caixa de Indaiatuba, 909 nomes, 833 deles de nível 1. Por
+  isso a coleta não usa o dicionário inteiro, e sim só quem aparece como
+  `updatedBy` com `updatedOn` dentro da janela, e do nível 2 para cima
+  (`RANK_MIN_GRADE`): numa amostra de 107 caixas, 456 dos 607 nomes novos eram
+  de nível 1, só 43 deles com dez edições ou mais nos 90 dias.
+- **Contas automáticas aparecem como último editor.** `Waze3rdParty`,
+  `waze-maint-bot` e `WazeParking1` têm `rank` 6 (nível 7); os feeds
+  (`matching feed 1`, `evcs feed 1`) têm nível baixo e só saem pelo id
+  (`CONTAS_DE_SISTEMA`).
+- O dicionário `userAreas` quase sempre vem vazio: não serve para achar
+  gerente de área.
+
+A UF de quem é achado sai do endereço do que a pessoa editou: `streetID` do
+local, ou `primaryStreetID` do segmento → `streets[].cityID` →
+`cities[].stateID` → `states[].name`, pela maioria.
+
+---
+
 ## Mentoria
 
 ```

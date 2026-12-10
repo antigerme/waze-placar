@@ -32,23 +32,68 @@ JSONL, pula quem já foi. Serve para pesquisa e para preparar um `--perfis`.
 
 ## O que uma execução faz
 
-| Etapa | Requisições | Em 03/08/2026 |
-|---|---|---|
-| Rankings: nacional + 27 UFs, nas três janelas | fixo | 84 |
-| Lista nacional de novatos | fixo | 1 |
-| Candidatos a subir de nível | fixo | 1 |
-| Perfil de cada editor do universo | 1 por editor | ~2.500 |
-| Lista completa de afilhados dos mentores | 1 por mentor | ~25 |
-| Perfil dos afilhados que não estão no universo | 1 por afilhado | ~90 |
-| Áreas gerenciadas dos ativos | 1 por ativo | ~290 |
-| Últimas edições dos ativos | 1 por ativo | ~290 |
+| Etapa | Requisições | Em 03/08/2026 | Em 10/12/2026 |
+|---|---|---|---|
+| Rankings: nacional + 27 UFs, nas três janelas | fixo | 84 | 84 |
+| Lista nacional de novatos | fixo | 1 | 1 |
+| Candidatos a subir de nível | fixo | 1 | 1 |
+| Perfil de cada editor do universo | 1 por editor | ~2.500 | 2.647 |
+| Perfil de quem está na lista manual e ainda não entrou | 1 por nome | — | 2 |
+| Últimas edições dos ativos | 1 por ativo | ~290 | 531, em quatro levas |
+| Mapa em volta dessas edições, em duas voltas | 1 por caixa | — | 853 + 328 |
+| Perfil de quem o mapa achou fora do universo | 1 por editor | — | 370 + 36 |
+| Lista completa de afilhados dos mentores | 1 por mentor | ~25 | 30 |
+| Perfil dos afilhados que não estão no universo | 1 por afilhado | ~90 | 141 |
+| Áreas gerenciadas dos ativos | 1 por ativo | ~290 | 531 |
 
 Só as três primeiras etapas têm tamanho fixo; as outras acompanham a comunidade,
-então o total de hoje não é o de daqui a um ano. Na data acima deu cerca de
-3.300 requisições em ~40 minutos, no ritmo de ~1,25 req/s que o coletor impõe.
-`--sem-areas` corta as duas últimas etapas; `--sem-perfis` deixa só as três
-primeiras — e aí a página sai só com o ranking acumulado, sem janelas nem
-painéis, porque é só isso que essa coleta mede.
+então o total de hoje não é o de daqui a um ano. Em 03/08/2026, antes do mapa,
+deu cerca de 3.300 requisições em ~40 minutos; em 10/12/2026, com o mapa, os
+afilhados e a lista manual, cerca de 5.500 em 75 minutos, no ritmo de
+~1,25 req/s que o coletor impõe. O mapa sozinho custou uns 16 minutos, e as
+etapas que ele alimenta (perfis, edições e áreas de quem ele trouxe) mais uns 11.
+`--sem-areas` corta as edições recentes, o mapa e as áreas; `--sem-grade` corta
+só o mapa; `--sem-perfis` deixa só as três primeiras — e aí a página sai só com
+o ranking acumulado, sem janelas nem painéis, porque é só isso que essa coleta
+mede.
+
+### Quem o ranking não mostra
+
+O ranking do Waze ordena por pontos, que somam dirigir e editar, e corta em 500
+linhas por quadro. Quem edita muito e pontua pouco — sobretudo nos estados de
+corte alto, como São Paulo — fica de fora de todos. Além dos novatos e dos
+candidatos a subir de nível, três caminhos trazem essa gente:
+
+- **O mapa.** A coleta pega as caixas de 0,125° (uns 14 km) onde os editores
+  conhecidos editaram por último e lê o mapa do WME nelas. Cada local e segmento
+  diz quem o editou por último e quando; entra quem editou nos últimos 90 dias,
+  do nível 2 para cima, menos as contas automáticas do Waze. Uma segunda volta repete isso em volta
+  de onde editaram os recém-achados. Só enxerga o **último** editor de cada
+  item.
+- **Os afilhados.** A coleta já lia o perfil dos afilhados de fora do ranking
+  para a comparação de mentoria; agora entram no placar os de nível 2 para cima
+  e os que editaram na janela.
+- **A lista manual**, para quem reclamar e nenhum caminho automático achar.
+  Fica no servidor da cron, fora do repositório (ver abaixo).
+
+#### Alimentando a lista manual
+
+O arquivo padrão é `/etc/waze-placar/incluir.txt`. Outro caminho vai por
+`--lista` ou pela variável `WAZE_PLACAR_LISTA`. Ele é opcional: se não existir,
+a coleta segue sem lista manual. Um nome de usuário do Waze por linha, como
+aparece no link do perfil (`waze.com/user/editor/<nome>`); linha vazia não
+conta, e o que vem depois de `#` é comentário:
+
+```
+# quem pediu para entrar e o mapa não achou
+FulanoDeTal          # pediu em 10/12, edita em Campinas
+OutroEditor
+```
+
+Cada nome custa um pedido de perfil a mais por execução, e só para quem ainda
+não entrou por outro caminho. Antes de acrescentar alguém, vale conferir na
+página, no painel "Alcance da coleta", se a coleta seguinte já não o trouxe
+pelo mapa. A mudança vale na próxima execução da cron, sem reiniciar nada.
 
 ## O que a página mostra
 
