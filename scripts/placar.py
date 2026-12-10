@@ -30,6 +30,30 @@ import pagina  # noqa: E402
 import waze  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
+# Nomes que entram no placar mesmo sem aparecer em fonte nenhuma. É o recurso
+# para quem reclama que não está na lista e nenhum caminho automático o achou.
+# Mora fora do repositório, no servidor da cron, e é opcional: sem o arquivo a
+# coleta segue sem lista manual.
+LISTA_PADRAO = Path("/etc/waze-placar/incluir.txt")
+
+
+def le_lista_manual(caminho: Path):
+    """Um nome por linha; linha vazia e o que vem depois de # não contam.
+    Arquivo ausente ou ilegível não derruba a coleta: só avisa."""
+    try:
+        texto = caminho.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        print("  aviso: não consegui ler {}: {}".format(caminho, exc),
+              file=sys.stderr)
+        return []
+    out = []
+    for linha in texto.splitlines():
+        nome = linha.split("#", 1)[0].strip()
+        if nome:
+            out.append(nome)
+    return out
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -88,6 +112,13 @@ def main() -> None:
     ap.add_argument("--sem-areas", action="store_true", dest="sem_areas",
                     help="pula áreas gerenciadas e edições recentes "
                          "(~600 requisições a menos)")
+    ap.add_argument("--sem-grade", action="store_true", dest="sem_grade",
+                    help="não varre o mapa atrás de editores fora do ranking "
+                         "(a etapa mais longa depois dos perfis)")
+    ap.add_argument("--lista", default=os.environ.get(
+        "WAZE_PLACAR_LISTA", str(LISTA_PADRAO)),
+                    help="arquivo com nomes que entram sempre, um por linha "
+                         "(padrão: {}); se não existir, segue sem".format(LISTA_PADRAO))
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--conferir", action="store_true",
                     help="testa a sessão numa requisição e sai; não publica nada")
@@ -137,7 +168,8 @@ def main() -> None:
     if args.perfis:
         origem = Path(args.perfis)
         perfis = [json.loads(l) for l in origem.open(encoding="utf-8")]
-        perfis = [p for p in perfis if p["username"] in ufs]
+        perfis = [p for p in perfis
+                  if p["username"] in ufs and not p.get("foraDoPlacar")]
         if not args.quiet:
             print("{} perfis lidos de {}".format(len(perfis), args.perfis),
                   file=sys.stderr)
@@ -199,6 +231,99 @@ def main() -> None:
                            "edits": e["edits"], "activity": [],
                            "firstEditDate": None, "menteesCount": 0})
 
+    # --- quem o ranking não mostra ------------------------------------------
+    # O ranking do Waze ordena por pontos e corta num teto, então quem edita
+    # muito e pontua pouco não aparece em quadro nenhum. Três caminhos trazem
+    # essa gente de volta: a lista manual, o mapa e os afilhados. Todos exigem
+    # o perfil — sem ele não há nada a mostrar —, então ficam de fora numa
+    # coleta --sem-perfis. Cada um conta só quem ainda não estava, e conta pelo
+    # perfil que chegou: o painel de alcance soma estas contagens ao universo.
+    fora = {"listaManual": 0, "grade": 0, "afilhados": 0}
+    estat.update({"listaManualFora": 0, "gradeForaDoRanking": 0,
+                  "afilhadosForaDoRanking": 0, "gradeCaixas": 0,
+                  "gradeRodadas": 0})
+
+    def guarda(lista):
+        """Os perfis de fora do ranking vão para o mesmo JSONL, senão o
+        conferir.py compararia a página com uma coleta que não a gerou."""
+        if args.salvar and lista:
+            with Path(args.salvar).open("a", encoding="utf-8") as f:
+                for x in lista:
+                    f.write(json.dumps(x, ensure_ascii=False) + "\n")
+
+    def ativo(p):
+        return sum((p.get("activity") or [0])[:-1]) > 0
+
+    def acrescenta(nomes, origem, uf_de=None):
+        """Busca o perfil de quem não está no universo e o põe lá."""
+        nomes = sorted({n for n in nomes if n not in ufs})
+        if not nomes:
+            return []
+        if not args.quiet:
+            print("buscando {} perfis ({})…".format(len(nomes), origem),
+                  file=sys.stderr)
+        achados, _ = waze.coleta_perfis(opener, nomes, quiet=True)
+        for a in achados:
+            ufs[a["username"]] = (uf_de or {}).get(a["username"])
+            perfis.append(a)
+        fora[origem] += len(achados)
+        guarda(achados)
+        return achados
+
+    if not args.sem_perfis:
+        manual = le_lista_manual(Path(args.lista)) if args.lista else []
+        acrescenta(manual, "listaManual")
+
+    transacoes = []
+    com_transacoes = set()
+
+    def busca_transacoes(alvos):
+        alvos = [(u, uid) for u, uid in alvos if u not in com_transacoes]
+        if not alvos:
+            return []
+        com_transacoes.update(u for u, _ in alvos)
+        if not args.quiet:
+            print("buscando edições recentes de {} editores…".format(len(alvos)),
+                  file=sys.stderr)
+        tx = waze.coleta_transacoes(opener, alvos, quiet=args.quiet)
+        transacoes.extend(tx)
+        return tx
+
+    def ativos_de(lista):
+        return [(p["username"], p.get("userId")) for p in lista
+                if ativo(p) and p.get("userId")]
+
+    if not args.sem_areas and not args.sem_perfis:
+        tx = busca_transacoes(ativos_de(perfis))
+        if not args.sem_grade:
+            # O mapa, em volta de onde os editores conhecidos mexeram. A
+            # segunda volta usa as edições de quem a primeira achou, para chegar
+            # a cidade onde nenhum editor do ranking passou.
+            desde = int((time.time() - pagina.JANELA * 86400) * 1000)
+            visitadas = set()
+            caixas = waze.celulas_das_transacoes(tx)
+            for _ in range(waze.RODADAS_GRADE):
+                caixas -= visitadas
+                if not caixas:
+                    break
+                visitadas |= caixas
+                estat["gradeRodadas"] += 1
+                if not args.quiet:
+                    print("varrendo o mapa em {} caixas…".format(len(caixas)),
+                          file=sys.stderr)
+                achados = waze.coleta_grade(opener, caixas, desde,
+                                            quiet=args.quiet)
+                for nome, a in achados.items():
+                    if nome in ufs and not ufs[nome] and a["uf"]:
+                        ufs[nome] = a["uf"]     # o mapa sabe a UF que faltava
+                novos = {n: a for n, a in achados.items()
+                         if n not in ufs and a["brasil"]}
+                chegaram = acrescenta(novos, "grade",
+                                      {n: a["uf"] for n, a in novos.items()})
+                caixas = waze.celulas_das_transacoes(
+                    busca_transacoes(ativos_de(chegaram)))
+            estat["gradeCaixas"] = len(visitadas)
+
     # Afilhados citados que não estão no universo do placar. Sem eles a
     # comparação de mentoria mede só quem já apareceu num ranking, que é
     # justamente quem produziu — viés que inverteria a conclusão.
@@ -225,29 +350,46 @@ def main() -> None:
                 print("buscando {} afilhados fora do universo…".format(len(faltam)),
                       file=sys.stderr)
             achados, _ = waze.coleta_perfis(opener, faltam, quiet=args.quiet)
-            extras = {a["username"]: a for a in achados}
+            # Entram no placar os que já passaram do primeiro nível ou editaram
+            # na janela; o resto fica só na comparação de mentoria. Sem o filtro
+            # a lista enche de conta de primeiro nível que nunca voltou.
+            for a in achados:
+                if (a.get("level") or 0) >= pagina.AFILHADO_NIVEL_MIN or ativo(a):
+                    ufs[a["username"]] = None
+                    perfis.append(a)
+                    fora["afilhados"] += 1
+                    guarda([a])
+                else:
+                    extras[a["username"]] = a
+        if not args.sem_areas:
+            busca_transacoes(ativos_de(perfis))
+
+    # O JSONL foi escrito perfil a perfil, antes de a lista de afilhados ser
+    # completada, e sem os afilhados que ficaram fora do placar. A mentoria da
+    # página usa as duas coisas, então o conferir.py precisa delas para
+    # refazer a conta. Os de fora vão marcados, e quem relê o arquivo os pula.
+    if args.salvar and not args.sem_perfis:
+        linhas = [json.dumps(p, ensure_ascii=False) for p in perfis]
+        linhas += [json.dumps(dict(a, foraDoPlacar=True), ensure_ascii=False)
+                   for a in extras.values()]
+        write_atomic(Path(args.salvar), "\n".join(linhas) + "\n")
+
+    estat["listaManualFora"] = fora["listaManual"]
+    estat["gradeForaDoRanking"] = fora["grade"]
+    estat["afilhadosForaDoRanking"] = fora["afilhados"]
+    if "universo" in estat:
+        estat["universo"] += sum(fora.values())
 
     # Áreas só dos ativos: o mapa é sobre quem cuida da região hoje, e são
     # ~165 requisições em vez de 2.200.
     areas = {}
     if not args.sem_areas:
-        ativos = [(p["username"], p.get("userId")) for p in perfis
-                  if sum((p.get("activity") or [0])[:-1]) > 0 and p.get("userId")]
+        ativos = ativos_de(perfis)
         if ativos:
             if not args.quiet:
                 print("buscando áreas de {} editores ativos…".format(len(ativos)),
                       file=sys.stderr)
             areas = waze.coleta_areas(opener, ativos, quiet=args.quiet)
-
-    transacoes = []
-    if not args.sem_areas:
-        alvos_tx = [(p["username"], p.get("userId")) for p in perfis
-                    if sum((p.get("activity") or [0])[:-1]) > 0 and p.get("userId")]
-        if alvos_tx:
-            if not args.quiet:
-                print("buscando edições recentes de {} editores…".format(len(alvos_tx)),
-                      file=sys.stderr)
-            transacoes = waze.coleta_transacoes(opener, alvos_tx, quiet=args.quiet)
 
     agora = dt.datetime.now().astimezone()
     dados = pagina.prepara(perfis, ufs, agora.strftime("%d/%m/%Y %H:%M %Z").strip(),

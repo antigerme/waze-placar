@@ -421,6 +421,17 @@ estreantes dos quais 12 ainda editando, retenção mediana de 20% (faixa de 14% 
 por serem mais antigas que a janela. O editor mais ativo fez 62.091 edições nos 90
 dias.
 
+Uma quarta, em 10/12/2026, a primeira com o mapa, os afilhados filtrados e a lista
+manual: **3.087 editores** no histórico (2.193 por ranking, 359 novatos, 95
+candidatos, 406 pelo mapa, 32 afilhados, 2 da lista manual), 531 e 349 ativos em
+90 e 30 dias, 1.836.941 edições na janela, 74,7% no top 50. O mapa leu 853
+caixas na primeira volta e 328 na segunda; a primeira devolveu 674 editores com
+edição recente e a segunda 424, contando quem já estava no universo. A execução
+levou 75 minutos, contra ~40 antes do mapa. **O salto de ativos, de ~300 para
+531, e a queda da concentração no top 50 são o efeito esperado do mapa**, que
+traz justamente quem edita muito e pontua pouco — não é coleta quebrada. Os
+números das referências anteriores não são comparáveis com esta nesses campos.
+
 O `rankCandidates` entrou depois desta tabela, então ele tem os números dele, de
 06/08/2026: **120 candidatos brasileiros na lista** e **90 que não apareciam em
 ranking nenhum**. O total de omitidos por sanção fica aqui, não na página. Como esses 90

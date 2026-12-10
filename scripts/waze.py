@@ -51,6 +51,34 @@ TRANSACOES_POR_EDITOR = 10
 # que não existe nos outros endpoints.
 RANK_CANDIDATES = "https://www.waze.com/row-Descartes-live/app/info/rankCandidates"
 
+# O mapa do WME por caixa: locais e segmentos, cada um com quem o editou por
+# último e quando. É a única fonte que enxerga editor fora do ranking sem
+# precisar saber o nome dele antes. Sem `venueLevel=4` volta 200 com zero
+# locais, e sem `venueFilter` volta um subconjunto, os dois calados
+# (docs/api-recon.md).
+FEATURES = "https://www.waze.com/row-Descartes/app/Features"
+# Lado da caixa, em graus. Acima disso o servidor troca de modo e devolve um
+# subconjunto com status 200; até aqui a resposta é completa (medido no repo
+# irmão waze-scripts). Uma caixa dessas tem uns 14 km de lado.
+CELULA_GRADE = 0.125
+# Tipos de via pedidos junto com os locais: os que o WME desenha no editor.
+TIPOS_DE_VIA = "1,2,3,4,5,6,7,8,15,17,18,19,20,22"
+# Contas automáticas que aparecem como último editor e não são gente. O nível 7
+# (rank 6) já cobre Waze3rdParty, waze-maint-bot e WazeParking1; os "feeds"
+# têm nível baixo e só saem pelo id ("matching feed 1" é nível 2, "evcs feed 1"
+# nível 1). Os outros ids são os da lista de robôs do repo waze-scripts.
+CONTAS_DE_SISTEMA = {1950995236, 1778360296, 338475699, 358739837, 361008095}
+RANK_DE_SISTEMA = 6
+# O mapa só traz editor do nível 2 para cima (rank 1). Abaixo disso quase todo
+# nome é de quem mal editou: numa amostra de 107 caixas, 456 dos 607 nomes
+# novos eram de nível 1, e só 43 deles com dez edições ou mais na janela. Cada
+# nome custa um perfil, e quem acabou de chegar já vem pela lista de novatos.
+RANK_MIN_GRADE = 1
+# Quantas voltas pela grade: a primeira em volta das edições dos editores já
+# conhecidos, a segunda em volta das de quem a primeira achou. Cada volta a
+# mais custa uma caixa por cidade nova e um perfil por editor novo.
+RODADAS_GRADE = 2
+
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")
 
@@ -562,6 +590,98 @@ def coleta_transacoes(opener, alvos, quiet=False) -> List[dict]:
         print("  transações: {} edições recentes de {} editores".format(
             len(out), len({x["username"] for x in out})), file=sys.stderr)
     return out
+
+
+def celulas_das_transacoes(transacoes) -> set:
+    """As caixas da grade onde caiu alguma edição. Ancoradas num múltiplo do
+    lado, para a mesma caixa não ser pedida duas vezes com bordas diferentes."""
+    out = set()
+    for t in transacoes:
+        if t.get("lon") is None or t.get("lat") is None:
+            continue
+        out.add((int((t["lon"] + 180) // CELULA_GRADE),
+                 int((t["lat"] + 90) // CELULA_GRADE)))
+    return out
+
+
+def coleta_grade(opener, celulas, desde_ms, quiet=False) -> Dict[str, dict]:
+    """Quem editou por último algum local ou segmento das caixas, desde
+    `desde_ms`. Devolve {username: {userId, level, uf, itens}}.
+
+    Só enxerga o ÚLTIMO editor de cada item: quem editou uma rua que outro
+    mexeu depois some daqui. A UF sai do endereço dos itens que a pessoa editou
+    (rua → cidade → estado), pela maioria. `brasil` diz se alguma das caixas
+    onde a pessoa apareceu encosta num estado brasileiro; quem chama decide o
+    que fazer com quem só apareceu fora.
+    """
+    achados = {}                      # type: Dict[str, dict]
+    lock = threading.Lock()
+
+    def work(cel):
+        ix, iy = cel
+        lon0 = ix * CELULA_GRADE - 180
+        lat0 = iy * CELULA_GRADE - 90
+        params = {"bbox": "{:.6f},{:.6f},{:.6f},{:.6f}".format(
+                      lon0, lat0, lon0 + CELULA_GRADE, lat0 + CELULA_GRADE),
+                  "v": "2", "apiV2": "true", "venueLevel": "4",
+                  "venueFilter": "1,1,1,1", "zoomLevel": "22",
+                  "roadTypes": TIPOS_DE_VIA}
+        try:
+            d = fetch(opener, FEATURES, params, "https://www.waze.com/editor")
+        except SemPermissao:
+            return
+        if not d:
+            return
+
+        def objs(k):
+            return (d.get(k) or {}).get("objects") or []
+
+        users = {u.get("id"): u for u in objs("users")}
+        estados = {e.get("id"): ESTADOS.get(e.get("name") or "")
+                   for e in objs("states")}
+        cidades = {c.get("id"): estados.get(c.get("stateID"))
+                   for c in objs("cities")}
+        ruas = {r.get("id"): cidades.get(r.get("cityID")) for r in objs("streets")}
+        # caixa que encosta em algum estado brasileiro; vale para o item sem rua
+        no_brasil = any(estados.values())
+        locais = []
+        for o in objs("venues"):
+            locais.append((o, ruas.get(o.get("streetID"))))
+        for o in objs("segments"):
+            locais.append((o, ruas.get(o.get("primaryStreetID"))))
+        with lock:
+            for o, uf in locais:
+                uid = o.get("updatedBy")
+                if not isinstance(uid, int) or uid <= 0:
+                    continue
+                if (o.get("updatedOn") or 0) < desde_ms:
+                    continue
+                u = users.get(uid) or {}
+                nome = u.get("userName")
+                rank = u.get("rank")
+                if not nome or uid in CONTAS_DE_SISTEMA:
+                    continue
+                if not isinstance(rank, int) or not (
+                        RANK_MIN_GRADE <= rank < RANK_DE_SISTEMA):
+                    continue
+                cur = achados.setdefault(nome, {
+                    "userId": str(uid), "username": nome,
+                    "level": (rank + 1) if isinstance(rank, int) else None,
+                    "ufs": {}, "itens": 0, "brasil": False})
+                cur["itens"] += 1
+                cur["brasil"] = cur["brasil"] or no_brasil
+                if uf:
+                    cur["ufs"][uf] = cur["ufs"].get(uf, 0) + 1
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        list(pool.map(work, sorted(celulas)))
+    for a in achados.values():
+        ufs = a.pop("ufs")
+        a["uf"] = max(sorted(ufs), key=lambda k: ufs[k]) if ufs else None
+    if not quiet:
+        print("  grade: {} caixas, {} editores com edição recente".format(
+            len(celulas), len(achados)), file=sys.stderr)
+    return achados
 
 
 def coleta_mentees(opener, alvos, quiet=False) -> Dict[str, list]:

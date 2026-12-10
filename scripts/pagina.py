@@ -20,6 +20,9 @@ VETOR = 91            # posições que o perfil devolve: a janela mais hoje
 # prosa nem nas dicas de hover: se um limiar mudar aqui, a explicação muda
 # junto. Tudo que a página menciona sai daqui para o `cfg` e de lá para o texto.
 JANELA = 90           # dias fechados do vetor de atividade
+# Afilhado fora do ranking entra no placar a partir deste nível, ou se editou
+# na janela; abaixo disso fica só na comparação de mentoria.
+AFILHADO_NIVEL_MIN = 2
 JANELA_MEDIA = 30     # aba do meio
 JANELA_CURTA = 7      # aba mais curta
 META_DIAS = 45        # metade da janela, base da tendência
@@ -584,14 +587,25 @@ def prepara(perfis, ufs, gerado, areas=None, estat=None, extras=None,
     # acrescenta os novatos antes dos candidatos, então as duas contagens não se
     # sobrepõem e a subtração fecha. Medido contra o universo, e não contra os
     # perfis coletados — perfil que falhou some destes, e a conta sairia errada.
+    # As fontes de fora do ranking entram depois, cada uma contando só quem
+    # ainda não estava; somadas às duas listas, fecham a subtração do mesmo
+    # jeito.
     _univ = estat.get("universo") or 0
     _nov = estat.get("novatosForaDoRanking") or 0
     _cand = estat.get("candidatosForaDoRanking") or 0
+    _grade = estat.get("gradeForaDoRanking") or 0
+    _afil = estat.get("afilhadosForaDoRanking") or 0
+    _manual = estat.get("listaManualFora") or 0
     cobertura = {
         "universo": _univ,
-        "porRanking": max(0, _univ - _nov - _cand),
+        "porRanking": max(0, _univ - _nov - _cand - _grade - _afil - _manual),
         "novatos": _nov,
         "candidatos": _cand,
+        "grade": _grade,
+        "afilhados": _afil,
+        "manual": _manual,
+        "gradeCaixas": estat.get("gradeCaixas") or 0,
+        "gradeRodadas": estat.get("gradeRodadas") or 0,
         "perfis": len(eds),
         # o que a varredura das janelas custou e o que ela devolveu
         "linhasJanela": estat.get("linhasJanela") or 0,
@@ -613,6 +627,10 @@ def prepara(perfis, ufs, gerado, areas=None, estat=None, extras=None,
             "rankings": (len(waze.UFS) + 1) * len(waze.PERIODS),
             "quadros": len(waze.UFS) + 1,
             "janelasApi": len(waze.PERIODS),
+            # lado da caixa do mapa, em km no equador, e o piso dos afilhados
+            "gradeKm": round(waze.CELULA_GRADE * 111),
+            "afilhadoNivel": AFILHADO_NIVEL_MIN,
+            "gradeNivel": waze.RANK_MIN_GRADE + 1,
             "ufs": len(waze.UFS),
             "cap": CAP_RANKING,
             "janela": JANELA,
@@ -1600,24 +1618,40 @@ function mapa(m) {
 function alcance(c) {
   if (!c || !c.universo) return "";
   const itens = [
-    ["rankings", c.porRanking],
-    ["novatos", c.novatos],
-    ["candidatos", c.candidatos],
+    ["rankings", c.porRanking, "por algum ranking"],
+    ["novatos", c.novatos, "pela lista de novatos"],
+    ["candidatos", c.candidatos, "pela lista de candidatos a subir de nível"],
+    ["mapa", c.grade || 0, "pelo mapa"],
+    ["afilhados", c.afilhados || 0, "pela lista de afilhados de algum mentor"],
+    ["lista manual", c.manual || 0, "pela lista mantida à mão"],
   ].filter(([, v]) => v > 0);
-  const foraDoRanking = c.novatos + c.candidatos;
+  const frase = Object.fromEntries(itens.map(([k, , f]) => [k, f]));
+  const foraDoRanking = c.universo - c.porRanking;
   const pctFora = Math.round(100 * foraDoRanking / c.universo);
+  const caminhos = itens.filter(([k]) => k !== "rankings").map(([, , f]) => f);
+  const juntar = (l) => l.length > 1
+    ? l.slice(0, -1).join(", ") + " ou " + l[l.length - 1] : l.join("");
   return `<div class="painel largo"><h2>Alcance da coleta</h2>
-    ${barras(itens, (v) => NF.format(v), (k, v) =>
-      NF.format(v) + " editores entraram no placar por " + k + ".")}
+    ${barras(itens.map(([k, v]) => [k, v]), (v) => NF.format(v), (k, v) =>
+      NF.format(v) + " editores entraram no placar " + frase[k] + ".")}
     <p style="color:var(--muted);font-size:.8rem;margin:12px 0 0">
     O universo tem <b>${NF.format(c.universo)}</b> editores${
       c.perfis && c.perfis !== c.universo
         ? `, dos quais <b>${NF.format(c.perfis)}</b> tiveram o perfil lido` : ""}.
     ${foraDoRanking
       ? `<b>${NF.format(foraDoRanking)}</b> deles — ${pctFora}% — não apareciam
-         em ranking nenhum e entraram pela lista de novatos ou pela de
-         candidatos a subir de nível.`
-      : "Nesta coleta todos apareciam em algum ranking; as listas de novatos e de candidatos não trouxeram ninguém novo."}${
+         em ranking nenhum e entraram ${juntar(caminhos)}.`
+      : "Nesta coleta todos apareciam em algum ranking; os outros caminhos não trouxeram ninguém novo."}${
+      c.gradeCaixas ? ` O mapa foi lido em <b>${NF.format(c.gradeCaixas)}</b>
+    caixas de ${D.cfg.gradeKm} km de lado, em volta de onde os editores
+    conhecidos editaram nos últimos ${D.cfg.janela} dias${
+      c.gradeRodadas > 1 ? `, e depois em volta de onde editaram os que o
+    próprio mapa achou` : ""}. Entra quem editou por último algum local ou
+    segmento nesse período, de nível ${D.cfg.gradeNivel} para cima, menos as
+    contas automáticas do Waze; quem editou
+    algo que outra pessoa mexeu depois não aparece por esse caminho.` : ""}${
+      c.afilhados ? ` Dos afilhados, entram os de nível ${D.cfg.afilhadoNivel}
+    para cima e os que editaram nos últimos ${D.cfg.janela} dias.` : ""}${
       c.linhasJanela ? ` As varreduras das janelas curtas
     leram <b>${NF.format(c.linhasJanela)}</b> linhas e devolveram
     <b>${NF.format(c.ativosJanela)}</b> editores com alguma edição:
@@ -1633,7 +1667,7 @@ function alcance(c) {
     ${NF.format(D.cfg.cap)} linhas e não pagina, então quem edita muito e
     pontua pouco fica abaixo do corte em todos os
     ${NF.format(D.cfg.rankings)} — e só entra aqui se algum dos outros
-    endpoints o alcançar. Quantos são não dá para dizer: a fonte não mostra
+    caminhos o alcançar. Quantos são não dá para dizer: a fonte não mostra
     quem ela não lista.</p></div>`;
 }
 

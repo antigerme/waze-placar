@@ -146,8 +146,10 @@ renova sozinha. Não sobrescreva o arquivo enquanto uma execução roda.
 
 Duas perguntas antes de concluir qualquer coisa:
 
-1. **A fonte conseguiria mostrar o contrário?** O universo vem dos rankings,
-   que excluem quem tem poucos pontos. Concluir "não há novatos" a partir dele é
-   erro de amostragem, não achado.
+1. **A fonte conseguiria mostrar o contrário?** O universo vem principalmente
+   dos rankings, que excluem quem tem poucos pontos; o mapa, as listas de
+   novatos, candidatos e afilhados e a lista manual só tapam parte do buraco, e
+   o mapa só vê quem foi o último a editar alguma coisa. Concluir "não há
+   novatos" a partir disso é erro de amostragem, não achado.
 2. **Por que este registro está na amostra?** Se estar na amostra já exige ter
    dado certo, a taxa de sucesso vai dar perto de 100% e não significar nada.
