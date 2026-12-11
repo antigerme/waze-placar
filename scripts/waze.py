@@ -69,6 +69,13 @@ TIPOS_DE_VIA = "1,2,3,4,5,6,7,8,15,17,18,19,20,22"
 # nível 1). Os outros ids são os da lista de robôs do repo waze-scripts.
 CONTAS_DE_SISTEMA = {1950995236, 1778360296, 338475699, 358739837, 361008095}
 RANK_DE_SISTEMA = 6
+# Contas que não entram no placar por nenhum caminho: nem ranking, nem novatos,
+# nem candidatos, nem mapa, nem afilhados, nem lista manual. As `ign_` são de
+# editores contratados pelo Waze num programa que acabou; na página de
+# 10/12/2026 eram 21, todas sem edição nos 90 dias, algumas entre os maiores
+# totais históricos. Comparado sem caixa, porque o nome vem como cada fonte
+# devolve.
+PREFIXOS_FORA = ("ign_",)
 # O mapa só traz editor do nível 2 para cima (rank 1). Abaixo disso quase todo
 # nome é de quem mal editou: numa amostra de 107 caixas, 456 dos 607 nomes
 # novos eram de nível 1, e só 43 deles com dez edições ou mais na janela. Cada
@@ -284,6 +291,9 @@ def coleta_placar(opener, period="ALL_TIME", quiet=False,
         rows = data.get("record") or []
         with lock:
             for raw in rows:
+                # fora antes das contagens: elas também vão para a página
+                if conta_fora(raw.get("username")):
+                    continue
                 uid = raw.get("userId")
                 edits = int(raw.get("mapEditCount") or 0)
                 if stats is not None:
@@ -409,6 +419,12 @@ def universo(opener, quiet=False) -> Tuple[List[dict], List[str]]:
     return ordenado, falhas, estat
 
 
+def conta_fora(nome) -> bool:
+    """Se o nome é de conta que o placar deixa de fora (`PREFIXOS_FORA`).
+    Todo caminho que põe gente no universo passa por aqui."""
+    return isinstance(nome, str) and nome.lower().startswith(PREFIXOS_FORA)
+
+
 # ------------------------------------------------------------------- perfis
 
 def normaliza_perfil(username: str, d: dict) -> dict:
@@ -435,7 +451,8 @@ def normaliza_perfil(username: str, d: dict) -> dict:
              "level": (m["rank"] + 1) if isinstance(m.get("rank"), int) else None,
              "edits": m.get("edits") or 0,
              "desde": m.get("menteeStartDate")}
-            for m in (d.get("mentees") or []) if m.get("userName")
+            for m in (d.get("mentees") or [])
+            if m.get("userName") and not conta_fora(m.get("userName"))
         ],
         "editsByType": tipos,
         # índice 0 = 90 dias atrás, último = hoje (parcial)
@@ -493,7 +510,8 @@ def coleta_novatos(opener, quiet=False) -> List[dict]:
     out = [{"username": x.get("userName"), "userId": x.get("userId"),
             "level": (x["rank"] + 1) if isinstance(x.get("rank"), int) else None,
             "edits": x.get("edits") or 0}
-           for x in lista if x.get("userName")]
+           for x in lista
+           if x.get("userName") and not conta_fora(x.get("userName"))]
     if not quiet:
         print("  novatos: {} nomes".format(len(out)), file=sys.stderr)
     return out
@@ -523,7 +541,8 @@ def coleta_candidatos(opener, quiet=False) -> Tuple[List[dict], int]:
     out = []
     omitidos = 0
     for c in (d or {}).get("candidates") or []:
-        if c.get("countryName") != "Brazil" or not c.get("userName"):
+        if (c.get("countryName") != "Brazil" or not c.get("userName")
+                or conta_fora(c["userName"])):
             continue
         if c.get("mapEditingBanned") or c.get("rankLocked"):
             omitidos += 1
@@ -659,7 +678,7 @@ def coleta_grade(opener, celulas, desde_ms, quiet=False) -> Dict[str, dict]:
                 u = users.get(uid) or {}
                 nome = u.get("userName")
                 rank = u.get("rank")
-                if not nome or uid in CONTAS_DE_SISTEMA:
+                if not nome or uid in CONTAS_DE_SISTEMA or conta_fora(nome):
                     continue
                 if not isinstance(rank, int) or not (
                         RANK_MIN_GRADE <= rank < RANK_DE_SISTEMA):
@@ -708,7 +727,8 @@ def coleta_mentees(opener, alvos, quiet=False) -> Dict[str, list]:
             {"userId": m.get("userId"), "username": m.get("userName"),
              "level": (m["rank"] + 1) if isinstance(m.get("rank"), int) else None,
              "edits": m.get("edits") or 0, "desde": m.get("menteeStartDate")}
-            for m in lista if m.get("userName")
+            for m in lista
+            if m.get("userName") and not conta_fora(m.get("userName"))
         ]
         if limpos:
             with lock:
