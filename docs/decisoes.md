@@ -289,6 +289,18 @@ que a do "antes" com a etiqueta de alta. Quando um número é derivado de outro 
 a página já mostra, ponha os dois lado a lado e confira: se se contradizem, a
 conta está errada, não os dados.
 
+**Deixar no placar as contas `ign_`.** Na página de 10/12/2026 havia 21
+contas com esse prefixo, de editores contratados pelo Waze num programa já
+extinto. Todas com zero edição nos 90 dias, mas várias com total histórico na
+casa das centenas de milhares: estavam na tabela principal, no universo do
+painel de alcance e, três delas, no painel dos gigantes parados. Saem
+na origem, por um prefixo comparado sem caixa (`PREFIXOS_FORA` e
+`conta_fora()` em `waze.py`), em todo caminho que põe gente no universo: os
+rankings (antes das contagens de linhas sem edição, que também vão para a
+página), novatos, candidatos, o mapa, as listas de afilhados e a lista manual.
+Filtrar só na montagem da página deixaria as contas servindo de semente para o
+mapa e somadas no universo do painel de alcance.
+
 ---
 
 ## Caminhos testados e descartados

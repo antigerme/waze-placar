@@ -95,6 +95,15 @@ não entrou por outro caminho. Antes de acrescentar alguém, vale conferir na
 página, no painel "Alcance da coleta", se a coleta seguinte já não o trouxe
 pelo mapa. A mudança vale na próxima execução da cron, sem reiniciar nada.
 
+### Quem fica de fora de propósito
+
+As contas cujo nome começa com `ign_` (`PREFIXOS_FORA`, em `scripts/waze.py`)
+não entram por caminho nenhum: rankings, novatos, candidatos, mapa, afilhados e
+lista manual. Eram de editores contratados pelo Waze num programa que acabou, e
+paradas há meses, mas algumas com totais históricos altos o bastante para
+aparecer entre os maiores. Ficam fora também das contagens que a página faz
+sobre os rankings, então nenhum painel nem total as soma.
+
 ## O que a página mostra
 
 Quatro abas — 30 dias, 7 dias, 90 dias e Histórico — ordenadas por edições

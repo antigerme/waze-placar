@@ -256,7 +256,8 @@ def main() -> None:
 
     def acrescenta(nomes, origem, uf_de=None):
         """Busca o perfil de quem não está no universo e o põe lá."""
-        nomes = sorted({n for n in nomes if n not in ufs})
+        nomes = sorted({n for n in nomes
+                        if n not in ufs and not waze.conta_fora(n)})
         if not nomes:
             return []
         if not args.quiet:
