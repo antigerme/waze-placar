@@ -164,6 +164,9 @@ def main() -> None:
         estat.pop("universo", None)
 
     ufs = {e["username"]: e["uf"] for e in editores}
+    # Por onde cada um entrou, para descontar da fonte certa quem sair por não
+    # ter edição nenhuma. Quem veio de ranking não leva marca.
+    origem = {e["username"]: e.get("origem") for e in editores}
 
     if args.perfis:
         origem = Path(args.perfis)
@@ -254,20 +257,21 @@ def main() -> None:
     def ativo(p):
         return sum((p.get("activity") or [0])[:-1]) > 0
 
-    def acrescenta(nomes, origem, uf_de=None):
+    def acrescenta(nomes, origem_fora, uf_de=None):
         """Busca o perfil de quem não está no universo e o põe lá."""
         nomes = sorted({n for n in nomes
                         if n not in ufs and not waze.conta_fora(n)})
         if not nomes:
             return []
         if not args.quiet:
-            print("buscando {} perfis ({})…".format(len(nomes), origem),
+            print("buscando {} perfis ({})…".format(len(nomes), origem_fora),
                   file=sys.stderr)
         achados, _ = waze.coleta_perfis(opener, nomes, quiet=True)
         for a in achados:
             ufs[a["username"]] = (uf_de or {}).get(a["username"])
+            origem[a["username"]] = origem_fora
             perfis.append(a)
-        fora[origem] += len(achados)
+        fora[origem_fora] += len(achados)
         guarda(achados)
         return achados
 
@@ -357,6 +361,7 @@ def main() -> None:
             for a in achados:
                 if (a.get("level") or 0) >= pagina.AFILHADO_NIVEL_MIN or ativo(a):
                     ufs[a["username"]] = None
+                    origem[a["username"]] = "afilhados"
                     perfis.append(a)
                     fora["afilhados"] += 1
                     guarda([a])
@@ -364,6 +369,35 @@ def main() -> None:
                     extras[a["username"]] = a
         if not args.sem_areas:
             busca_transacoes(ativos_de(perfis))
+
+    # O placar é de quem edita: quem não tem edição nenhuma sai — conta criada
+    # que nunca editou, o grosso dela da lista de novatos. Vai para `extras`, e
+    # não some, porque a mentoria precisa dela: afilhado que nunca editou é
+    # justamente o que a comparação mede. Cada um sai da contagem da fonte por
+    # onde entrou, para o painel de alcance continuar fechando a conta.
+    sairam = [p for p in perfis if waze.sem_edicao(p)]
+    if sairam:
+        nomes_sairam = {p["username"] for p in sairam}
+        perfis = [p for p in perfis if p["username"] not in nomes_sairam]
+        da_fonte = {"novatos": "novatosForaDoRanking",
+                    "candidatos": "candidatosForaDoRanking"}
+        for p in sairam:
+            u = p["username"]
+            extras[u] = p
+            ufs.pop(u, None)
+            o = origem.get(u)
+            if o in fora:
+                fora[o] -= 1
+            else:
+                if o in da_fonte:
+                    estat[da_fonte[o]] -= 1
+                if "universo" in estat:
+                    estat["universo"] -= 1
+        estat["candidatos"] = [c for c in estat.get("candidatos") or []
+                               if c["username"] not in nomes_sairam]
+        if not args.quiet:
+            print("{} sem edição nenhuma ficaram fora do placar".format(
+                len(sairam)), file=sys.stderr)
 
     # O JSONL foi escrito perfil a perfil, antes de a lista de afilhados ser
     # completada, e sem os afilhados que ficaram fora do placar. A mentoria da

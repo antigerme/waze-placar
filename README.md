@@ -104,6 +104,13 @@ paradas há meses, mas algumas com totais históricos altos o bastante para
 aparecer entre os maiores. Ficam fora também das contagens que a página faz
 sobre os rankings, então nenhum painel nem total as soma.
 
+Também fica de fora quem não tem edição nenhuma: total zero, nenhum tipo de
+edição com contagem e o vetor diário zerado (`sem_edicao()`, em
+`scripts/waze.py`). É quase sempre conta recém-criada que veio pela lista de
+novatos. O total sozinho não decide, porque há conta de nível 2 e 3 com total
+zero no perfil e contagem por tipo, e essa editou. O perfil de quem sai continua
+lido: a comparação de mentoria o usa, e ele conta do lado dos "demais".
+
 ## O que a página mostra
 
 Quatro abas — 30 dias, 7 dias, 90 dias e Histórico — ordenadas por edições

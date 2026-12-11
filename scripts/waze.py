@@ -372,6 +372,7 @@ def universo(opener, quiet=False) -> Tuple[List[dict], List[str]]:
             "userId": str(n["userId"]) if n["userId"] else None,
             "username": n["username"], "level": n["level"],
             "edits": n["edits"], "points": 0, "uf": None,
+            "origem": "novatos",
         }
 
     # Candidatos a subir de nível. A maior parte não aparece em ranking nenhum:
@@ -386,6 +387,7 @@ def universo(opener, quiet=False) -> Tuple[List[dict], List[str]]:
             juntos[c["username"]] = {
                 "userId": None, "username": c["username"], "level": c["level"],
                 "edits": c["edits"], "points": 0, "uf": c["uf"],
+                "origem": "candidatos",
             }
         else:
             # o candidato traz UF por extenso onde o ranking não deu nenhuma
@@ -458,6 +460,15 @@ def normaliza_perfil(username: str, d: dict) -> dict:
         # índice 0 = 90 dias atrás, último = hoje (parcial)
         "activity": d.get("editingActivity") or [],
     }
+
+
+def sem_edicao(p) -> bool:
+    """Se o perfil não mostra edição nenhuma: total zero, nenhum tipo com
+    contagem e vetor diário zerado. O total sozinho não basta: há conta de
+    nível 2 e 3 com `edits` zero e contagem por tipo, e essa editou."""
+    return (not p.get("edits")
+            and not any((p.get("editsByType") or {}).values())
+            and not any(p.get("activity") or []))
 
 
 def coleta_perfil(opener, username: str) -> Optional[dict]:

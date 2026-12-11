@@ -308,13 +308,14 @@ def main():
 
     rastreados = [n for n in apad if n in ED or n in extras]
     conf("mentoria: afilhados rastreados", len(rastreados), MT["rastreados"])
-    resto = [n for n in ED if n not in apad]
+    resto = ([ED[n][6] for n in ED if n not in apad]
+             + [d90_afilhado(n) for n in extras if n not in apad])
     if rastreados and resto and MT.get("comparavel"):
         viv = sum(1 for n in rastreados if d90_afilhado(n) > 0)
         conf("mentoria: % de apadrinhados ativos",
              round(100 * viv / len(rastreados)), MT["pctApad"])
         conf("mentoria: % dos demais ativos",
-             round(100 * sum(1 for n in resto if ED[n][6] > 0) / len(resto)),
+             round(100 * sum(1 for d in resto if d > 0) / len(resto)),
              MT["pctResto"])
     conf("mentoria: nº de mentores",
          sum(1 for p in perfis if p.get("mentees")), MT["mentores"])
