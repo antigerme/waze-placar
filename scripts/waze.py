@@ -463,12 +463,12 @@ def normaliza_perfil(username: str, d: dict) -> dict:
 
 
 def sem_edicao(p) -> bool:
-    """Se o perfil não mostra edição nenhuma: total zero, nenhum tipo com
-    contagem e vetor diário zerado. O total sozinho não basta: há conta de
-    nível 2 e 3 com `edits` zero e contagem por tipo, e essa editou."""
-    return (not p.get("edits")
-            and not any((p.get("editsByType") or {}).values())
-            and not any(p.get("activity") or []))
+    """Se o perfil tem total zero de edições e nada no vetor diário. A
+    contagem por tipo não conta: há conta de nível 2 e 3 com total zero e
+    contagem por tipo, e o dono do placar decidiu que essa sai também (a
+    tabela a mostraria com total zero). O vetor fica de guarda: quem editou
+    na janela não some por um total que o perfil devolveu zerado."""
+    return not p.get("edits") and not any(p.get("activity") or [])
 
 
 def coleta_perfil(opener, username: str) -> Optional[dict]:

@@ -304,9 +304,12 @@ mapa e somadas no universo do painel de alcance.
 **Deixar no placar quem não tem edição nenhuma.** Na página de 10/12/2026, 110
 editores tinham total zero no perfil, quase todos de nível 1 vindos da lista de
 novatos (muitos `world_…`, nome que o Waze gera). Saem depois dos perfis, por
-`sem_edicao()`: total zero, nenhum tipo com contagem e vetor diário zerado. O
-total sozinho erraria: sete contas de nível 2 e 3 tinham total zero e contagem
-por tipo, e ficam. Três cuidados, cada um com uma conta que quebraria calada:
+`sem_edicao()`: total zero e vetor diário zerado. A primeira versão exigia
+também nenhuma contagem por tipo, e deixou oito contas (sete de nível 2 e 3)
+com total zero e contagem por tipo; o dono pediu que saíssem também em
+11/12/2026, porque a tabela as mostrava com total zero. O vetor fica de guarda,
+para não tirar quem editou na janela por um total zerado. Três cuidados, cada
+um com uma conta que quebraria calada:
 quem sai é descontado da fonte por onde entrou (senão o painel de alcance
 somaria mais que o universo); o perfil vai para `extras` (afilhado que nunca
 editou é o que a mentoria mede); e os "demais" da mentoria incluem quem saiu,
