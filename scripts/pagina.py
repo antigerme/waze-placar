@@ -479,8 +479,12 @@ def prepara(perfis, ufs, gerado, areas=None, estat=None, extras=None,
 
     medidos = [u for u in apad if _d90(u) is not None]
     ativos_ap = sum(1 for u in medidos if _d90(u) > 0)
-    resto = [e for e in eds if e["u"] not in apad]
-    ativos_re = sum(1 for e in resto if e["d90"] > 0)
+    # Os demais: quem está no placar e quem saiu dele por não ter edição
+    # nenhuma. Sem estes, a comparação poria afilhado que nunca editou de um
+    # lado e tiraria do outro quem também nunca editou.
+    resto = ([e["d90"] for e in eds if e["u"] not in apad]
+             + [_d90(u) for u in extras if u not in apad])
+    ativos_re = sum(1 for d in resto if d > 0)
     mentores = []
     truncados = 0
     for p in perfis:
@@ -1919,7 +1923,7 @@ function paineis() {
     ${mt.comparavel ? `<div class="barra" title="Dos ${NF.format(mt.rastreados)} editores que aparecem como afilhados de alguém, ${mt.pctApad}% editaram nos últimos ${D.cfg.janela} dias."><span>apadr.</span>
        <span class="t"><span class="f" style="width:${mt.pctApad}%;display:block"></span></span>
        <span class="v">${mt.pctApad}%</span></div>
-     <div class="barra" title="Entre todos os outros editores do placar, ${mt.pctResto}% editaram nos últimos ${D.cfg.janela} dias. É a taxa de base para comparar."><span>demais</span>
+     <div class="barra" title="Entre todos os outros editores do placar, mais as contas sem edição nenhuma que ficaram fora dele, ${mt.pctResto}% editaram nos últimos ${D.cfg.janela} dias. É a taxa de base para comparar."><span>demais</span>
        <span class="t"><span class="f" style="width:${mt.pctResto}%;display:block"></span></span>
        <span class="v">${mt.pctResto}%</span></div>
      <p style="color:var(--muted);font-size:.8rem;margin:8px 0 12px">
